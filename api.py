@@ -16,6 +16,9 @@ import io
 import os
 import time
 import logging
+import secrets
+from collections import deque
+from threading import Lock
 from datetime import datetime
 from typing import Optional
 
@@ -24,7 +27,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from fastapi import FastAPI, File, UploadFile, HTTPException, Query
+from fastapi import FastAPI, File, UploadFile, HTTPException, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -167,6 +170,38 @@ class DetectionResponse(BaseModel):
     tactic_counts: dict
     technique_counts: dict
 
+
+# =============================================================================
+# Windows live-capture relay (in-memory; latest records only)
+# =============================================================================
+_live_flows = deque(maxlen=10000)
+_live_lock = Lock()
+
+def _require_live_token(authorization: Optional[str]):
+    expected = os.getenv("LIVE_AGENT_TOKEN", "")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not expected or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing live-agent token")
+
+@app.post("/live/flows", tags=["Live Capture"])
+async def receive_live_flows(payload: dict, authorization: Optional[str] = Header(default=None)):
+    """Receive flow batches from the Windows capture agent."""
+    _require_live_token(authorization)
+    flows = payload.get("flows", [])
+    if not isinstance(flows, list) or len(flows) > 500:
+        raise HTTPException(status_code=400, detail="flows must be a list of at most 500 records")
+    with _live_lock:
+        _live_flows.extend(f for f in flows if isinstance(f, dict))
+    return {"accepted": len(flows), "buffered": len(_live_flows)}
+
+@app.get("/live/flows", tags=["Live Capture"])
+async def read_live_flows(authorization: Optional[str] = Header(default=None), limit: int = Query(500, ge=1, le=2000)):
+    """Read the newest buffered flow records for the dashboard."""
+    _require_live_token(authorization)
+    with _live_lock:
+        flows = list(_live_flows)[-limit:]
+        _live_flows.clear()
+    return {"flows": flows, "count": len(flows)}
 
 # =============================================================================
 # Endpoints

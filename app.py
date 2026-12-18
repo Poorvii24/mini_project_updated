@@ -229,29 +229,29 @@ with st.expander("📡 LIVE CAPTURE MODE (Real-time / Simulated)", expanded=Fals
                 st.info("Replay stopped.")
 
     else:
-        st.caption("Captures real packets from a network interface. Requires admin/root + Npcap (Windows).")
-        if not SCAPY_AVAILABLE:
-            st.error("Scapy is not installed. Run: `pip install scapy`")
+        st.caption("Real packet capture runs on your Windows PC. This dashboard receives those flows securely from the capture agent.")
+        api_url = st.secrets.get("LIVE_API_URL", os.getenv("LIVE_API_URL", "")).rstrip("/")
+        api_token = st.secrets.get("LIVE_AGENT_TOKEN", os.getenv("LIVE_AGENT_TOKEN", ""))
+        if not api_url or not api_token:
+            st.warning("Configure LIVE_API_URL and LIVE_AGENT_TOKEN in Streamlit Cloud → Settings → Secrets.")
+            st.code('LIVE_API_URL = "https://YOUR-RENDER-SERVICE.onrender.com"\nLIVE_AGENT_TOKEN = "YOUR_GENERATED_TOKEN"', language="toml")
         else:
-            interfaces = list_network_interfaces()
-            if not interfaces:
-                st.warning("No network interfaces detected. Try running as Administrator.")
-            else:
-                iface = st.selectbox("Network interface:", interfaces)
-                cap_duration = st.slider("Capture duration (seconds)", 10, 300, 60)
-
-                c1, c2 = st.columns(2)
-                with c1:
-                    if st.button("▶️ START LIVE CAPTURE"):
-                        try:
-                            start_live_capture(iface, flow_buf, duration=cap_duration)
-                            st.success(f"Live capture started on `{iface}`!")
-                        except Exception as e:
-                            st.error(f"Capture failed: {e}")
-                with c2:
-                    if st.button("⏹️ STOP CAPTURE"):
-                        stop_capture(flow_buf)
-                        st.info("Capture stopped.")
+            st.info("Start `windows_capture_agent.py` on your Windows PC. Then fetch the captured traffic here.")
+            if st.button("🔄 FETCH WINDOWS LIVE FLOWS", type="primary"):
+                try:
+                    import requests
+                    response = requests.get(f"{api_url}/live/flows", headers={"Authorization": f"Bearer {api_token}"}, timeout=20)
+                    response.raise_for_status()
+                    received = response.json().get("flows", [])
+                    added = 0
+                    for flow in received:
+                        flow_buf.push(flow)
+                        added += 1
+                    flow_buf._stats["mode"] = "WINDOWS LIVE"
+                    st.success(f"Received {added} live flow records from your Windows PC.")
+                except Exception as exc:
+                    st.error(f"Could not fetch live flows: {exc}")
+            st.caption("The capture agent runs locally; Streamlit Cloud cannot sniff your personal Windows network directly.")
 
     # ── Live stats panel ───────────────────────────────────────────────────────
     stats = flow_buf.get_stats()

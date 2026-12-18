@@ -116,7 +116,7 @@ def startup_event():
     _device = "cuda" if torch.cuda.is_available() else "cpu"
     _model  = TransformerClassifier(input_dim=17)
 
-    model_path = "transformer_classifier.pt"
+    model_path = "models/transformer_classifier.pt"
     if not os.path.exists(model_path):
         raise RuntimeError(f"Model not found at {model_path}")
 
